@@ -148,16 +148,28 @@ class PineconeVectorStore(LocalVectorStore):
                 dimension=EMBEDDING_DIMENSION,
                 metric="cosine",
                 spec={"serverless": {"cloud": "aws", "region": os.getenv("PINECONE_REGION", "us-east-1")}},
+                vector_type="dense",
             )
         self.index = self.client.Index(self.index_name)
 
     def reindex(self, chunks: Sequence[DocumentChunk]) -> dict[str, int]:
+        try:
+            from pinecone.exceptions import NotFoundException
+        except ImportError:
+            NotFoundException = Exception
+
+        def delete_all() -> None:
+            try:
+                self.index.delete(delete_all=True)
+            except NotFoundException:
+                pass
+
         old_hashes = {chunk.content_hash for chunk in self.chunks}
         new_hashes = {chunk.content_hash for chunk in chunks}
         removed = len(old_hashes - new_hashes)
         if not chunks:
             self.chunks = []
-            self.index.delete(delete_all=True)
+            delete_all()
             manifest_path = self.index_dir / "manifest.json"
             if manifest_path.exists():
                 manifest_path.unlink()
@@ -166,7 +178,7 @@ class PineconeVectorStore(LocalVectorStore):
         vectors = self._embed([chunk.text for chunk in chunks])
         norms = np.linalg.norm(vectors, axis=1, keepdims=True)
         vectors = np.divide(vectors, norms, out=np.zeros_like(vectors), where=norms != 0)
-        self.index.delete(delete_all=True)
+        delete_all()
         records = []
         for position, (chunk, vector) in enumerate(zip(chunks, vectors)):
             records.append(

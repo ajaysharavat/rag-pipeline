@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f7f5">
   <title>Knowledge Chat</title>
+  <script>
+    (() => {
+      const saved = localStorage.getItem("rag-theme");
+      const theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
   <style>
     :root {
       color-scheme: light;
@@ -13,11 +20,37 @@
       --line: #dde5e0;
       --panel: #f7faf8;
       --surface: #ffffff;
+      --page-bg: #f4f7f5;
+      --sidebar-bg: rgba(247, 250, 248, .96);
+      --chat-bg: rgba(255, 255, 255, .78);
+      --header-bg: rgba(255, 255, 255, .72);
       --accent: #316b54;
       --accent-soft: #edf5f0;
       --assistant: #eef3f0;
+      --assistant-text: #26312c;
+      --source-bg: #ffffff;
+      --shadow: rgba(38, 49, 44, .08);
       --danger: #a84545;
       font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --ink: #e7ede9;
+      --muted: #9ba9a2;
+      --line: #303a35;
+      --panel: #171d1a;
+      --surface: #202824;
+      --page-bg: #111613;
+      --sidebar-bg: rgba(20, 26, 23, .97);
+      --chat-bg: rgba(17, 22, 19, .92);
+      --header-bg: rgba(17, 22, 19, .78);
+      --accent: #78b99b;
+      --accent-soft: #23382f;
+      --assistant: #252e29;
+      --assistant-text: #dde6e1;
+      --source-bg: #202824;
+      --shadow: rgba(0, 0, 0, .28);
     }
 
     * { box-sizing: border-box; }
@@ -26,8 +59,8 @@
       margin: 0;
       min-height: 100vh;
       background:
-        radial-gradient(circle at 85% 10%, rgba(196, 218, 207, .35), transparent 24rem),
-        #f4f7f5;
+        radial-gradient(circle at 85% 10%, rgba(196, 218, 207, .22), transparent 24rem),
+        var(--page-bg);
       color: var(--ink);
     }
 
@@ -45,7 +78,7 @@
       flex-direction: column;
       min-height: 100vh;
       padding: 24px 20px 18px;
-      background: rgba(247, 250, 248, .96);
+      background: var(--sidebar-bg);
       border-right: 1px solid var(--line);
     }
 
@@ -265,12 +298,19 @@
 
     .reindex-button:hover { border-color: #bdcbc3; background: #fbfdfc; }
 
+    :root[data-theme="dark"] .reindex-button:hover,
+    :root[data-theme="dark"] .document:hover,
+    :root[data-theme="dark"] .new-chat:hover {
+      background: #29332e;
+      border-color: #46544d;
+    }
+
     .chat-panel {
       display: grid;
       grid-template-rows: 74px minmax(0, 1fr) auto;
       min-width: 0;
       height: 100vh;
-      background: rgba(255, 255, 255, .78);
+      background: var(--chat-bg);
     }
 
     .chat-header {
@@ -279,9 +319,24 @@
       justify-content: space-between;
       padding: 0 32px;
       border-bottom: 1px solid var(--line);
-      background: rgba(255, 255, 255, .72);
+      background: var(--header-bg);
       backdrop-filter: blur(12px);
     }
+
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+
+    .theme-toggle {
+      display: grid;
+      width: 38px;
+      height: 38px;
+      place-items: center;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--ink);
+    }
+
+    .theme-toggle svg { width: 18px; height: 18px; }
 
     .chat-title { font-size: 16px; font-weight: 800; }
     .chat-meta { margin-top: 3px; color: var(--muted); font-size: 12px; }
@@ -326,10 +381,10 @@
     }
 
     .message.assistant .bubble {
-      border: 1px solid #e3e9e5;
+      border: 1px solid var(--line);
       border-bottom-left-radius: 5px;
       background: var(--assistant);
-      color: #26312c;
+      color: var(--assistant-text);
     }
 
     .welcome {
@@ -347,7 +402,7 @@
       place-items: center;
       border: 1px solid var(--line);
       border-radius: 16px;
-      background: white;
+      background: var(--surface);
       color: var(--accent);
       box-shadow: 0 12px 30px rgba(38, 49, 44, .06);
     }
@@ -380,7 +435,7 @@
       border: 1px solid #d7e0da;
       border-radius: 15px;
       background: var(--surface);
-      box-shadow: 0 12px 36px rgba(38, 49, 44, .08);
+      box-shadow: 0 12px 36px var(--shadow);
     }
 
     .composer textarea {
@@ -423,7 +478,7 @@
       padding: 12px 14px;
       border: 1px solid var(--line);
       border-radius: 12px;
-      background: white;
+      background: var(--source-bg);
       color: var(--muted);
       font-size: 12px;
       line-height: 1.55;
@@ -447,9 +502,9 @@
       padding: 11px 14px;
       border: 1px solid var(--line);
       border-radius: 10px;
-      background: white;
+      background: var(--surface);
       box-shadow: 0 12px 30px rgba(38, 49, 44, .12);
-      color: #4d5752;
+      color: var(--ink);
       font-size: 13px;
       opacity: 0;
       transform: translateY(8px);
@@ -507,6 +562,13 @@
             <option value="langchain">LangChain</option>
           </select>
         </div>
+        <div class="field">
+          <label for="store">Vector store</label>
+          <select id="store" aria-label="Vector store">
+            <option value="numpy">Local NumPy</option>
+            <option value="pinecone">Pinecone</option>
+          </select>
+        </div>
 
         <div class="field">
           <label for="top-k">Source chunks</label>
@@ -553,7 +615,10 @@
           <div class="chat-title">Knowledge Assistant</div>
           <div id="chat-meta" class="chat-meta">Source-grounded answers</div>
         </div>
-        <button id="new-chat" class="new-chat">New chat</button>
+        <div class="header-actions">
+          <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to dark theme" title="Switch theme"></button>
+          <button id="new-chat" class="new-chat">New chat</button>
+        </div>
       </header>
 
       <div id="messages" class="messages">

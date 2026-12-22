@@ -102,6 +102,13 @@ def reindex() -> dict[str, object]:
 
 @app.post("/api/store")
 def set_store(control: StoreControl) -> dict[str, object]:
+    global engine
+    os.environ["VECTOR_STORE"] = control.store
+    try:
+        engine = create_engine()
+        engine.reindex()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"store": control.store, "active": engine.store_name}
 
 

@@ -1,4 +1,5 @@
 const engineSelect = document.querySelector("#engine");
+const storeSelect = document.querySelector("#store");
 const topKInput = document.querySelector("#top-k");
 const pdfInput = document.querySelector("#pdf");
 const questionInput = document.querySelector("#question");
@@ -9,6 +10,25 @@ const welcomeElement = document.querySelector("#welcome");
 const toastElement = document.querySelector("#toast");
 
 let toastTimer;
+
+const themeToggle = document.querySelector("#theme-toggle");
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("rag-theme", theme);
+  const dark = theme === "dark";
+  themeToggle.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+  themeToggle.title = dark ? "Switch to light theme" : "Switch to dark theme";
+  themeToggle.innerHTML = dark
+    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>'
+    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>';
+  document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#111613" : "#f4f7f5");
+}
+
+applyTheme(document.documentElement.dataset.theme || "light");
+themeToggle.addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
 
 function showToast(message) {
   toastElement.textContent = message;
@@ -70,6 +90,7 @@ async function refreshStatus() {
   document.querySelector("#chat-meta").textContent =
     `${status.store} · ${status.documents} indexed chunks`;
   pdfInput.checked = Boolean(status.pdf_enabled);
+  storeSelect.value = status.store;
   await refreshDocuments();
 }
 
@@ -189,6 +210,22 @@ engineSelect.addEventListener("change", async () => {
     showToast("Engine updated.");
   } catch (error) {
     showToast("Could not update the engine.");
+  }
+});
+
+storeSelect.addEventListener("change", async () => {
+  try {
+    const response = await fetch("/api/store", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ store: storeSelect.value })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Could not update vector store");
+    await refreshStatus();
+    showToast("Vector store updated.");
+  } catch (error) {
+    showToast(error.message);
   }
 });
 

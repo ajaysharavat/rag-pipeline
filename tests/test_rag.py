@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from rag.engine import RAGEngine
 from rag.loader import load_documents
@@ -34,29 +35,31 @@ class TestLoader(unittest.TestCase):
 
 class TestStoreAndEngine(unittest.TestCase):
     def test_local_store_retrieves_relevant_chunk(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "docs").mkdir()
-            (root / "docs" / "policy.md").write_text(
-                "# Refund policy\n\nRefund requests must be submitted within 30 days.",
-                encoding="utf-8",
-            )
-            engine = RAGEngine(
-                docs_dir=str(root / "docs"),
-                index_dir=str(root / "index"),
-            )
-            engine.reindex()
-            result = engine.ask("What is the refund period?", top_k=1)
-            self.assertTrue(result["sources"])
-            self.assertIn("30 days", result["sources"][0]["text"])
+        with patch.dict("os.environ", {"VECTOR_STORE": "numpy"}):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "docs").mkdir()
+                (root / "docs" / "policy.md").write_text(
+                    "# Refund policy\n\nRefund requests must be submitted within 30 days.",
+                    encoding="utf-8",
+                )
+                engine = RAGEngine(
+                    docs_dir=str(root / "docs"),
+                    index_dir=str(root / "index"),
+                )
+                engine.reindex()
+                result = engine.ask("What is the refund period?", top_k=1)
+                self.assertTrue(result["sources"])
+                self.assertIn("30 days", result["sources"][0]["text"])
 
     def test_question_and_top_k_validation(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            engine = RAGEngine(docs_dir=directory, index_dir=str(Path(directory) / "index"))
-            with self.assertRaises(ValueError):
-                engine.ask(" ")
-            with self.assertRaises(ValueError):
-                engine.ask("valid", top_k=21)
+        with patch.dict("os.environ", {"VECTOR_STORE": "numpy"}):
+            with tempfile.TemporaryDirectory() as directory:
+                engine = RAGEngine(docs_dir=directory, index_dir=str(Path(directory) / "index"))
+                with self.assertRaises(ValueError):
+                    engine.ask(" ")
+                with self.assertRaises(ValueError):
+                    engine.ask("valid", top_k=21)
 
 
 if __name__ == "__main__":
