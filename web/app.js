@@ -22,10 +22,10 @@ function applyTheme(theme) {
   themeToggle.innerHTML = dark
     ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>'
     : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>';
-  document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#111613" : "#f4f7f5");
+  document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#07101d" : "#edf3fa");
 }
 
-applyTheme(document.documentElement.dataset.theme || "light");
+applyTheme(document.documentElement.dataset.theme || "dark");
 themeToggle.addEventListener("click", () => {
   applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 });
@@ -113,9 +113,43 @@ async function refreshDocuments() {
     const icon = document.createElement("span");
     icon.className = "document-icon";
     const label = document.createElement("span");
+    label.className = "document-name";
     label.textContent = name;
     label.title = name;
-    item.append(icon, label);
+    if (name.toLowerCase().endsWith(".pdf")) {
+      const viewLink = document.createElement("a");
+      viewLink.className = "document-view";
+      viewLink.href = `/api/pdf-view/${encodeURIComponent(name)}`;
+      viewLink.target = "_blank";
+      viewLink.rel = "noopener noreferrer";
+      viewLink.textContent = "View";
+      viewLink.title = `View original PDF: ${name}`;
+      viewLink.setAttribute("aria-label", `View original PDF: ${name}`);
+      item.append(icon, label, viewLink);
+    } else {
+      item.append(icon, label);
+    }
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "document-delete";
+    deleteButton.type = "button";
+    deleteButton.textContent = "×";
+    deleteButton.title = `Delete ${name}`;
+    deleteButton.setAttribute("aria-label", `Delete ${name}`);
+    deleteButton.addEventListener("click", async () => {
+      if (!window.confirm(`Delete "${name}"?`)) return;
+      try {
+        const deleteResponse = await fetch(`/api/docs/${encodeURIComponent(name)}`, {
+          method: "DELETE"
+        });
+        const result = await deleteResponse.json();
+        if (!deleteResponse.ok) throw new Error(result.detail || "Could not delete document");
+        await refreshStatus();
+        showToast(`${name} deleted.`);
+      } catch (error) {
+        showToast(error.message);
+      }
+    });
+    item.append(deleteButton);
     container.appendChild(item);
   });
 }

@@ -150,38 +150,79 @@ class PineconeVectorStore(LocalVectorStore):
                 spec={"serverless": {"cloud": "aws", "region": os.getenv("PINECONE_REGION", "us-east-1")}},
                 vector_type="dense",
             )
-        self.index = self.client.Index(self.index_name)
+        self.index = self.client.index(self.index_name)
+        schema = self.client.describe_index(self.index_name).schema
+        self.document_fields = getattr(schema, "fields", {}) or {}
+        self.document_index = any(
+            name not in {"_values", "_sparse_values"} for name in self.document_fields
+        )
+        self.embedding_field = next(
+            (
+                name
+                for name, field in self.document_fields.items()
+                if getattr(field, "embed", None) is not None
+            ),
+            None,
+        )
+        if self.document_index and self.embedding_field is None:
+            raise RuntimeError(
+                "Pinecone document indexes must have a string field with integrated embeddings"
+            )
 
-    def reindex(self, chunks: Sequence[DocumentChunk]) -> dict[str, int]:
-        try:
-            from pinecone.exceptions import NotFoundException
-        except ImportError:
-            NotFoundException = Exception
+    def _delete_all(self) -> None:
+        from pinecone.exceptions import NotFoundException
 
-        def delete_all() -> None:
+        if self.document_index:
             try:
-                self.index.delete(delete_all=True)
+                self.index.documents.delete(namespace="__default__", delete_all=True)
             except NotFoundException:
                 pass
+            return
 
+        try:
+            self.index.delete(delete_all=True)
+        except NotFoundException:
+            pass
+
+    def reindex(self, chunks: Sequence[DocumentChunk]) -> dict[str, int]:
         old_hashes = {chunk.content_hash for chunk in self.chunks}
         new_hashes = {chunk.content_hash for chunk in chunks}
         removed = len(old_hashes - new_hashes)
         if not chunks:
             self.chunks = []
-            delete_all()
+            self._delete_all()
             manifest_path = self.index_dir / "manifest.json"
             if manifest_path.exists():
                 manifest_path.unlink()
             return {"indexed": 0, "changed": 0, "removed": removed}
 
-        vectors = self._embed([chunk.text for chunk in chunks])
-        norms = np.linalg.norm(vectors, axis=1, keepdims=True)
-        vectors = np.divide(vectors, norms, out=np.zeros_like(vectors), where=norms != 0)
-        delete_all()
-        records = []
-        for position, (chunk, vector) in enumerate(zip(chunks, vectors)):
-            records.append(
+        self._delete_all()
+        if self.document_index:
+            embedding_field = self.embedding_field
+            if embedding_field is None:
+                raise RuntimeError("Pinecone document embedding field is unavailable")
+            documents = []
+            for position, chunk in enumerate(chunks):
+                document = {
+                    "_id": f"chunk-{position}-{chunk.content_hash[:12]}",
+                    embedding_field: chunk.text,
+                    "source": chunk.source,
+                    "record_label": chunk.record_label,
+                    "content_hash": chunk.content_hash,
+                }
+                if "title" in self.document_fields:
+                    document["title"] = chunk.record_label
+                documents.append(document)
+            for offset in range(0, len(documents), 96):
+                self.index.documents.upsert(
+                    namespace="__default__",
+                    documents=documents[offset : offset + 96],
+                )
+        else:
+            vectors = self._embed([chunk.text for chunk in chunks])
+            norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+            vectors = np.divide(vectors, norms, out=np.zeros_like(vectors), where=norms != 0)
+            records = [
                 {
                     "id": f"chunk-{position}-{chunk.content_hash[:12]}",
                     "values": vector.tolist(),
@@ -191,9 +232,10 @@ class PineconeVectorStore(LocalVectorStore):
                         "text": chunk.text,
                     },
                 }
-            )
-        for offset in range(0, len(records), 100):
-            self.index.upsert(records[offset : offset + 100])
+                for position, (chunk, vector) in enumerate(zip(chunks, vectors))
+            ]
+            for offset in range(0, len(records), 100):
+                self.index.upsert(records[offset : offset + 100])
         manifest = [
             {
                 "source": chunk.source,
@@ -216,6 +258,54 @@ class PineconeVectorStore(LocalVectorStore):
         }
 
     def search(self, query: str, top_k: int = 5) -> list[RetrievedChunk]:
+        if self.document_index:
+            embedding_field = self.embedding_field
+            if embedding_field is None:
+                raise RuntimeError("Pinecone document embedding field is unavailable")
+            matches = self.index.documents.search(
+                namespace="__default__",
+                top_k=min(max(top_k, 1), 20),
+                score_by=[
+                    {
+                        "type": "embed",
+                        "fields": [embedding_field],
+                        "query": query,
+                    }
+                ],
+                include_fields=[
+                    embedding_field,
+                    "source",
+                    "record_label",
+                    "content_hash",
+                ],
+            ).matches
+            results: list[RetrievedChunk] = []
+            for match in matches:
+                source = str(match.get("source", ""))
+                record = str(match.get("record_label", source))
+                text = str(match.get(embedding_field, ""))
+                content_hash = str(match.get("content_hash", ""))
+                matching_chunk = next(
+                    (
+                        chunk
+                        for chunk in self.chunks
+                        if chunk.content_hash == content_hash
+                    ),
+                    None,
+                )
+                if matching_chunk is None:
+                    matching_chunk = DocumentChunk(
+                        source=source,
+                        record_label=record,
+                        text=text,
+                        content_hash=content_hash or hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                        metadata={"source": source, "record": record},
+                    )
+                results.append(
+                    RetrievedChunk(chunk=matching_chunk, score=float(match.score or 0))
+                )
+            return results
+
         query_vector = self._embed([query])[0].astype(np.float32)
         norm = float(np.linalg.norm(query_vector))
         if norm:

@@ -1,8 +1,8 @@
-# RAG Application
+# Grounded | AI Knowledge Assistant
 
 A source-grounded Python RAG application with a FastAPI API, CLI, static web UI,
 local NumPy index, optional Pinecone storage, native Gemini generation, and
-Markdown/JSON/PDF document loading.
+Markdown/JSON/PDF document loading, upload, deletion, and original PDF viewing.
 
 ## Setup
 

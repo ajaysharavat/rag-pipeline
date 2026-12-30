@@ -47,7 +47,7 @@ def create_engine() -> RAGEngine:
     return RAGEngine(**kwargs)
 
 
-app = FastAPI(title="Local RAG API")
+app = FastAPI(title="Grounded AI Knowledge Assistant")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -146,6 +146,50 @@ def list_docs() -> dict[str, list[str]]:
         if path.is_file() and path.suffix.lower() in {".json", ".md", ".pdf"}
     ]
     return {"documents": names}
+
+
+def _resolve_document_path(name: str) -> Path:
+    relative_path = Path(name)
+    if not name or relative_path.is_absolute() or ".." in relative_path.parts:
+        raise HTTPException(status_code=400, detail="Invalid document path")
+
+    docs_root = DOCS_DIR.resolve()
+    target = (docs_root / relative_path).resolve()
+    try:
+        target.relative_to(docs_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid document path") from exc
+    return target
+
+
+@app.get("/api/pdf-view/{name:path}")
+def view_pdf(name: str) -> FileResponse:
+    if Path(name).suffix.lower() != ".pdf":
+        raise HTTPException(status_code=400, detail="Only PDF documents can be viewed")
+    target = _resolve_document_path(name)
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Document not found")
+    return FileResponse(
+        target,
+        media_type="application/pdf",
+        filename=target.name,
+        content_disposition_type="inline",
+    )
+
+
+@app.delete("/api/docs/{name:path}")
+def delete_doc(name: str) -> dict[str, str]:
+    relative_path = Path(name)
+    if relative_path.suffix.lower() not in {".json", ".md", ".pdf"}:
+        raise HTTPException(status_code=400, detail="Invalid document path")
+
+    target = _resolve_document_path(name)
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    target.unlink()
+    result = engine.reindex()
+    return {"document": relative_path.as_posix(), "index": str(result)}
 
 
 @app.post("/api/docs")

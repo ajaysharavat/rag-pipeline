@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import ModuleType, SimpleNamespace
+from unittest.mock import Mock, patch
 
 from rag.engine import RAGEngine
-from rag.loader import load_documents
-from rag.store import LocalVectorStore
+from rag.loader import DocumentChunk, load_documents
+from rag.store import LocalVectorStore, PineconeVectorStore
 
 
 class TestLoader(unittest.TestCase):
@@ -60,6 +62,72 @@ class TestStoreAndEngine(unittest.TestCase):
                     engine.ask(" ")
                 with self.assertRaises(ValueError):
                     engine.ask("valid", top_k=21)
+
+    def test_pinecone_document_index_reindexes_and_searches(self) -> None:
+        client = Mock()
+        client.list_indexes.return_value = [SimpleNamespace(name="rag-index")]
+        client.describe_index.return_value = SimpleNamespace(
+            schema=SimpleNamespace(
+                fields={
+                    "title": SimpleNamespace(embed=None),
+                    "chunk_text": SimpleNamespace(embed=object()),
+                }
+            )
+        )
+        index = Mock()
+        client.index.return_value = index
+        class MissingNamespaceError(Exception):
+            pass
+
+        index.documents.delete.side_effect = MissingNamespaceError("namespace not found")
+        document_data = {
+            "source": "guide.md",
+            "record_label": "guide.md",
+            "content_hash": "abc123",
+            "chunk_text": "The refund period is 30 days.",
+        }
+        match = Mock()
+        match.get.side_effect = lambda key, default=None: document_data.get(key, default)
+        match.score = 0.9
+        index.documents.search.return_value = SimpleNamespace(matches=[match])
+        pinecone_module = ModuleType("pinecone")
+        pinecone_module.Pinecone = Mock(return_value=client)
+        pinecone_module.__path__ = []
+        exceptions_module = ModuleType("pinecone.exceptions")
+        exceptions_module.NotFoundException = MissingNamespaceError
+        chunk = DocumentChunk(
+            source="guide.md",
+            record_label="guide.md",
+            text="The refund period is 30 days.",
+            content_hash="abc123",
+            metadata={},
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.dict(
+                    sys.modules,
+                    {
+                        "pinecone": pinecone_module,
+                        "pinecone.exceptions": exceptions_module,
+                    },
+                ),
+                patch.dict("os.environ", {"PINECONE_API_KEY": "test-key"}),
+            ):
+                store = PineconeVectorStore(directory, index_name="rag-index")
+                result = store.reindex([chunk])
+                matches = store.search("refund period", top_k=1)
+
+        self.assertEqual(result["indexed"], 1)
+        index.documents.delete.assert_called_once_with(
+            namespace="__default__",
+            delete_all=True,
+        )
+        upserted = index.documents.upsert.call_args.kwargs
+        self.assertEqual(upserted["namespace"], "__default__")
+        self.assertEqual(upserted["documents"][0]["chunk_text"], chunk.text)
+        self.assertEqual(matches[0].chunk, chunk)
+        self.assertEqual(matches[0].score, 0.9)
 
 
 if __name__ == "__main__":
