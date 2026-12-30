@@ -20,8 +20,8 @@ not required for offline tests.
 
 ```powershell
 python -m unittest discover -s tests -v
-python web_app.py
-python main.py --ask "What is the refund policy?" --show-sources
+python main.py
+python rag.py --ask "What is the refund policy?" --show-sources
 ```
 
 Open `http://localhost:8000/`.

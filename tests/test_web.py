@@ -4,13 +4,13 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-import web_app
+import main
 
 
 class TestWebInterface(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.client = TestClient(web_app.app)
+        cls.client = TestClient(main.app)
 
     def test_root_and_status_endpoints(self) -> None:
         root = self.client.get("/")
